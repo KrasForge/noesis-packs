@@ -1,0 +1,4 @@
+[[monitors]]
+asset = "job_vacancies"
+max_age_hours = 48
+max_drift = 0.5

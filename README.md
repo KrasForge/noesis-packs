@@ -1,6 +1,6 @@
 # noesis-packs
 
-59 subject areas for [Noesis](https://github.com/KrasForge/Noesis): elections, lobbying, vulnerabilities, labour statistics,
+60 subject areas for [Noesis](https://github.com/KrasForge/Noesis): elections, lobbying, vulnerabilities, labour statistics,
 weather and more. Each one brings its sources, its tables and its MCP tools. They were part of Noesis until December
 2026 and moved here so that Noesis itself stays small. Nothing was dropped.
 
@@ -25,7 +25,7 @@ Restart the knowledge-engine server afterwards. Only the tools of the areas that
 | Field | Ids |
 |---|---|
 | Politics and law | `elections`, `lobbying`, `legislation`, `campaign-finance`, `sanctions`, `legal`, `federal-statutes`, `fact-checks`, `platform-transparency` |
-| Economy | `market`, `economic-releases`, `bafin-notices`, `labour`, `housing`, `trade`, `business`, `tax`, `wealth`, `society-income`, `social-protection`, `public-finance`, `real-estate`, `tourism`, `logistics`, `extractives`, `procurement`, `funding`, `development-finance` |
+| Economy | `market`, `economic-releases`, `bafin-notices`, `labour`, `housing`, `trade`, `business`, `tax`, `wealth`, `society-income`, `social-protection`, `public-finance`, `real-estate`, `tourism`, `logistics`, `extractives`, `procurement`, `funding`, `development-finance`, `career-vacancies` |
 | Technology and science | `vulnerabilities`, `oss-ecosystems`, `ai-models`, `internet-infrastructure`, `patents`, `standards`, `mathematics`, `materials`, `life-sciences`, `research-entities`, `astronomy`, `astronomy-registration`, `linguistics`, `education-statistics` |
 | Health and products | `clinical`, `products`, `substances` |
 | Environment and world | `environment`, `weather`, `hazards`, `energy`, `waste`, `agrifood`, `fisheries`, `humanitarian`, `infrastructure`, `transit`, `demographics`, `engineering-safety` |
