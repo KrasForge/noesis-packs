@@ -3,16 +3,25 @@
 CAREER_BOARDS names the boards, separated by spaces: ``greenhouse:acme lever:globex rss:https://example.org/jobs.xml``.
 It is a variable and not a setting of the pack because which employers somebody follows is private.
 
-    greenhouse lever ashby workable recruitee smartrecruiters    the name in the address of the board
+    greenhouse lever ashby workable recruitee smartrecruiters softgarden join    the name in the address of the board
     personio        the name, or name.jobs.personio.com for a board that is not on .de
     hn              whoishiring: the newest "Who is hiring?" thread
     rss             the address of a feed
     page            the address of one posting that describes itself as a JobPosting (JSON-LD)
 
+Boards for Germany. They take words to search for and, after an @, a place; "+" stands for a space:
+
+    arbeitsagentur  Softwareentwickler@Berlin or IT-Sicherheit@Bad+Homburg~50 (within 50 km): the Federal Employment Agency
+    arbeitnow       rust@Berlin: the newest positions of arbeitnow.com
+    germantechjobs  security@München: IT positions that all state a salary
+    bund            Informatik: positions of the federal, state and local authorities (service.bund.de)
+    berlinstartupjobs    engineering, or another category in the address of the site
+
 Nothing is guessed: what a feed does not say is empty. A board that cannot be read gives one row that says so and has
 no title, and the refinery sets that row aside. If no board can be read, nothing is published.
 """
 
+import base64
 import csv
 import html
 import json
@@ -23,6 +32,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from urllib.parse import quote, unquote_plus
 
 COLUMNS = ["vacancy_id", "ats", "board", "employer", "title", "department", "employment_type", "work_mode", "city",
            "country", "locations", "salary_min", "salary_max", "currency", "salary_period", "sponsorship", "languages",
@@ -89,10 +99,10 @@ def text(markup):
     return _MAIL.sub("[address removed]", "\n".join(line for line in lines if line and line != "-"))
 
 
-def get(address):
+def get(address, **headers):
     if not address.startswith("https://"):
         raise ValueError("only https addresses are read")
-    request = urllib.request.Request(address, headers={"User-Agent": "metron"})
+    request = urllib.request.Request(address, headers={"User-Agent": "metron", **headers})
     with urllib.request.urlopen(request, timeout=60) as response:
         body = response.read(LARGEST + 1)
     if len(body) > LARGEST:
@@ -341,7 +351,11 @@ def page(address):
                 found.append(one)
     if len(found) != 1:
         raise ValueError(f"one JobPosting expected in the page, found {len(found)}")
-    job = found[0]
+    yield posting(found[0], address)
+
+
+def posting(job, address):
+    """One schema.org JobPosting."""
     places = job.get("jobLocation") or []
     places = [(p.get("address") or {}) for p in (places if isinstance(places, list) else [places])]
     first = places[0] if places else {}
@@ -349,16 +363,151 @@ def page(address):
     where = where.get("name") if isinstance(where, dict) else where
     band = job.get("baseSalary") or {}
     value = band.get("value") if isinstance(band.get("value"), dict) else {}
-    yield {"id": address, "employer": (job.get("hiringOrganization") or {}).get("name"), "title": job.get("title"),
-           "employment_type": str(job["employmentType"]) if job.get("employmentType") else None,
-           "work_mode": "remote" if job.get("jobLocationType") == "TELECOMMUTE" else None,
-           "city": first.get("addressLocality"), "country": code(where) or country(where),
-           "locations": "; ".join(filter(None, (p.get("addressLocality") for p in places))),
-           "published_on": day(job.get("datePosted")), "apply_url": address, "description": text(job.get("description")),
-           **pay(value.get("minValue"), value.get("maxValue"), band.get("currency"), value.get("unitText"))}
+    kinds = job.get("employmentType")
+    return {"id": address, "employer": (job.get("hiringOrganization") or {}).get("name"), "title": job.get("title"),
+            "employment_type": (", ".join(kinds) if isinstance(kinds, list) else str(kinds)) if kinds else None,
+            "work_mode": "remote" if job.get("jobLocationType") == "TELECOMMUTE" else None,
+            "city": first.get("addressLocality"), "country": code(where) or country(where),
+            "locations": "; ".join(filter(None, (p.get("addressLocality") for p in places))),
+            "published_on": day(job.get("datePosted")), "apply_url": address, "description": text(job.get("description")),
+            **pay(value.get("minValue"), value.get("maxValue"), band.get("currency"), value.get("unitText"))}
 
 
-READERS = {f.__name__: f for f in (greenhouse, lever, ashby, workable, recruitee, smartrecruiters, personio, hn, rss, page)}
+def softgarden(board):
+    for entry in json.loads(get(f"https://{board}.career.softgarden.de/jobs.feed.json"))["dataFeedElement"]:
+        job = entry["item"]
+        yield {**posting(job, job["url"]), "id": job["identifier"]["value"]}
+
+
+def join(board):
+    """JOIN has no feed. Its page of an employer carries the list as data, and each posting describes itself."""
+    names = []
+    for number in range(1, 41):
+        body = get(f"https://join.com/companies/{board}?page={number}").decode("utf-8", "replace")
+        found = re.search(r'"jobs":(\{"items":\[)', body)
+        if not found:
+            raise ValueError("the page has no list of positions")
+        listed, _ = json.JSONDecoder().raw_decode(body, found.start(1))
+        names += [job["idParam"] for job in listed["items"]]
+        if number >= listed["pagination"]["pageCount"]:
+            break
+    names = list(dict.fromkeys(names))
+    with ThreadPoolExecutor(4) as pool:
+        for name, found in zip(names, pool.map(lambda n: list(page(f"https://join.com/companies/{board}/{n}")), names), strict=True):
+            yield {**found[0], "id": name.split("-")[0]}
+
+
+def words(search):
+    """("what", "where") of ``what@where``."""
+    what, _, where = search.partition("@")
+    return unquote_plus(what).strip(), unquote_plus(where).strip()
+
+
+def says(body, wanted):
+    """Whether every word is there. Case does not matter; a part of a word counts, as German puts words together."""
+    return all(word in (body or "").casefold() for word in wanted.casefold().split())
+
+
+def arbeitsagentur(search):
+    """The search that the public site of the agency uses, with the key that this site gives to everybody. The agency
+    promises nothing about it, so it may change."""
+    what, where = words(search)
+    where, _, around = where.partition("~")
+    if not what or around and not re.fullmatch(r"\d{1,3}", around):
+        raise ValueError("expected what@where or what@where~km")
+    key, base = {"X-API-Key": "jobboerse-jobsuche"}, "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc"
+    place = f"&wo={quote(where)}&umkreis={around or 25}" if where else ""
+    listed = []
+    for number in range(1, 3):  # at most 200, the best ones first: a search that finds more is too wide to be read
+        found = json.loads(get(f"{base}/v6/jobs?was={quote(what)}{place}&angebotsart=1&page={number}&size=100", **key))
+        listed += found.get("ergebnisliste") or []
+        if len(listed) >= found["maxErgebnisse"] or not found.get("ergebnisliste"):
+            break
+
+    def details(job):
+        try:
+            name = base64.b64encode(job["referenznummer"].encode()).decode()
+            return json.loads(get(f"{base}/v4/jobdetails/{quote(name)}", **key))
+        except (OSError, ValueError):  # it was taken down a moment ago; what the list says is still true
+            return {}
+
+    with ThreadPoolExecutor(4) as pool:
+        more = list(pool.map(details, listed))
+    for job, detail in zip(listed, more, strict=True):
+        places = [p.get("adresse") or {} for p in job.get("stellenlokationen") or []]
+        first = places[0] if places else {}
+        number = job["referenznummer"]
+        link = job.get("externeURL") or detail.get("externeURL") or ""
+        yield {"id": number, "employer": job.get("firma"), "title": job["stellenangebotsTitel"],
+               "department": job.get("hauptberuf"),
+               "employment_type": ", ".join(n for n, on in (("Vollzeit", job.get("arbeitszeitVollzeit")),
+                                            ("befristet", job.get("vertragsdauer") == "BEFRISTET")) if on) or None,
+               # "Possible" is not remote: the share of days at home is rarely everything.
+               "work_mode": ("remote" if job.get("homeofficeprozent") == 100 else "hybrid") if job.get("homeofficemoeglich") else None,
+               "city": first.get("ort"), "country": country(first.get("land")),
+               "locations": "; ".join(dict.fromkeys(p["ort"] for p in places if p.get("ort"))),
+               "published_on": day(job.get("datumErsteVeroeffentlichung")),
+               "apply_url": link if link.startswith("https://") else f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{quote(number)}",
+               "description": text(html.escape(detail.get("stellenangebotsBeschreibung") or "", quote=False).replace("\n", "<br>")),
+               **pay(job.get("gehaltsspanneVon"), job.get("gehaltsspanneBis"), "EUR",
+                     {"JAHRESGEHALT": "year", "MONATSGEHALT": "month", "STUNDENLOHN": "hour"}.get(job.get("verguetungsangabe")))}
+
+
+def arbeitnow(search):
+    what, where = words(search)
+    address = "https://www.arbeitnow.com/api/job-board-api"
+    for number in range(1, 6):  # 300 on each page, the newest first
+        found = json.loads(get(f"{address}?page={number}"))
+        for job in found["data"]:
+            raw = job.get("description") or ""
+            body = text(html.unescape(raw) if re.match(r"\s*&lt;", raw) else raw)  # some employers escape it twice
+            if not says(" ".join([job["title"], *(job.get("tags") or []), body]), what) or not says(job.get("location"), where):
+                continue
+            yield {"id": job["slug"], "employer": job.get("company_name"), "title": job["title"],
+                   "employment_type": ", ".join(job.get("job_types") or []) or None,
+                   "work_mode": "remote" if job.get("remote") else None, "city": job.get("location"),
+                   "country": country(job.get("location")), "locations": job.get("location"),
+                   "published_on": day(job["created_at"] * 1000), "apply_url": job["url"], "description": body}
+        if not (found.get("links") or {}).get("next"):
+            break
+
+
+def germantechjobs(search):
+    """The title has it all: ``Title @ Employer [85.500 - 114.000 €]``."""
+    what, where = words(search)
+    for job in rss("https://germantechjobs.de/rss"):
+        found = re.fullmatch(r"(?P<title>.+) @ (?P<employer>.+?)(?: \[(?P<low>[\d.]+) - (?P<high>[\d.]+) €\])?", job["title"] or "")
+        if not found or not says(f"{job['title']} {job['description']}", what) or not says(job["description"], where):
+            continue
+        low, high = (v.replace(".", "") if v else None for v in (found["low"], found["high"]))
+        yearly = re.search(r"€ per year", job["description"])
+        yield {**job, "title": found["title"], "employer": found["employer"], "country": "DE",
+               "apply_url": job["apply_url"].split("?")[0], "id": job["id"].split("?")[0],
+               **(pay(low, high, "EUR", "year") if yearly else {})}
+
+
+def bund(search):
+    """service.bund.de searches in the whole text, which its feed does not have."""
+    what, where = words(search)
+    if not what:
+        raise ValueError("expected what or what@where")
+    place = f"&place={quote(where)}" if where else ""
+    for job in rss(f"https://service.bund.de/export/job.rss?q={quote(what)}{place}"):
+        yield {**job, "country": "DE"}
+
+
+def berlinstartupjobs(category):
+    for job in rss(f"https://berlinstartupjobs.com/{category}/feed/"):
+        title, _, employer = (job["title"] or "").rpartition(" // ")
+        yield {**job, "title": title or job["title"], "employer": employer if title else None, "city": "Berlin", "country": "DE",
+               "locations": "Berlin"}
+
+
+READERS = {f.__name__: f for f in (greenhouse, lever, ashby, workable, recruitee, smartrecruiters, personio, softgarden, join,
+                                   arbeitsagentur, arbeitnow, germantechjobs, bund, berlinstartupjobs, hn, rss, page)}
+#: These find positions of many employers. The name of the search is not the name of an employer.
+SEARCHES = ("arbeitsagentur", "arbeitnow", "germantechjobs", "bund")
+MANY = (*SEARCHES, "berlinstartupjobs", "hn", "rss", "page")
 
 
 def rows(name):
@@ -368,15 +517,18 @@ def rows(name):
     try:
         if ats not in READERS:
             raise ValueError(f"unknown system; there are {', '.join(READERS)}")
-        if ats not in ("rss", "page") and not re.fullmatch(r"[A-Za-z0-9._-]+", board):
+        if ats in SEARCHES:
+            if not re.fullmatch(r"[\w.,+#/&()%@~-]{1,120}", board):
+                raise ValueError("this is no search")
+        elif ats not in ("rss", "page") and not re.fullmatch(r"[A-Za-z0-9._-]+", board):
             raise ValueError("this is no name of a board")
         found = []
         for job in READERS[ats](board):
             body = job.get("description") or ""
-            job["employer"] = job.get("employer") or (None if ats in ("hn", "rss", "page") else board)
+            job["employer"] = job.get("employer") or (None if ats in MANY else board)
             found.append({**own, **job, "vacancy_id": f"{ats}:{board}:{job['id']}", "sponsorship": sponsorship(body),
                           "languages": languages(body)})
-        return found, True
+        return list({job["vacancy_id"]: job for job in found}.values()), True  # a list that moves can name one twice
     except Exception as error:  # noqa: BLE001 - one broken board must not hide the others; it is told in its row
         reason = f"{type(error).__name__}: {error}"[:300]
         return [{**own, "vacancy_id": f"{ats}:{board}:unread", "problem": reason}], False

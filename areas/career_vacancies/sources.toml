@@ -27,7 +27,7 @@ may_contain = ["random_text"]
 name = "ats"
 type = "text"
 required = true
-pattern = "^(greenhouse|lever|ashby|workable|recruitee|smartrecruiters|personio|hn|rss|page)$"
+pattern = "^(greenhouse|lever|ashby|workable|recruitee|smartrecruiters|personio|softgarden|join|arbeitsagentur|arbeitnow|germantechjobs|bund|berlinstartupjobs|hn|rss|page)$"
 [[tables.columns]]
 name = "board"
 type = "text"
@@ -112,7 +112,7 @@ min_rows = 1
 every_minutes = 720
 
 [tables.meta]
-publisher = "The employers, through Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters and Personio"
+publisher = "The employers, through Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Personio, softgarden and JOIN, and German job boards"
 licence = "Public job postings of the employers; for the owner's own applications, not for publication"
 dataset = "https://developers.greenhouse.io/job-board.html"
 

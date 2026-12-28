@@ -65,7 +65,7 @@ def connector():
 def serve(connector):
     """Give the connector answers instead of the network. ``answers``: a part of the address, and what comes back."""
     def use(answers):
-        def get(address):
+        def get(address, **_):
             for part, body in answers.items():
                 if part in address:
                     if isinstance(body, Exception):
@@ -143,6 +143,62 @@ def test_threads_feeds_and_pages(serve):
     assert (row["employer"], row["country"], row["city"]) == ("Institute", "AT", "Vienna")
 
 
+# Germany
+
+AGENCY = {"maxErgebnisse": 1, "ergebnisliste": [{
+    "referenznummer": "10001-1-S", "stellenangebotsTitel": "Softwareentwickler (m/w/d)", "firma": "Acme GmbH", "hauptberuf": "Softwareentwickler/in",
+    "arbeitszeitVollzeit": True, "vertragsdauer": "BEFRISTET", "verguetungsangabe": "JAHRESGEHALT", "gehaltsspanneVon": 72600.0,
+    "gehaltsspanneBis": 83000.0, "homeofficemoeglich": True, "homeofficeprozent": 50, "datumErsteVeroeffentlichung": "2026-12-15",
+    "stellenlokationen": [{"adresse": {"ort": "Berlin", "land": "DEUTSCHLAND"}}]}]}
+SOFTGARDEN = {"dataFeedElement": [{"item": {"@type": "JobPosting", "title": "Engineer", "identifier": {"value": 63},
+              "url": "https://acme.career.softgarden.de/jobs/63/x/", "hiringOrganization": {"name": "Acme SE"}, "employmentType": ["FULL_TIME"],
+              "datePosted": "2026-12-22T15:09:43+01:00", "jobLocation": {"address": {"addressCountry": "DE", "addressLocality": "Köln"}},
+              "description": "<b>Du</b>"}}]}
+TECH_JOBS = """<rss><channel>%s</channel></rss>""" % "".join(
+    f"<item><title>{title}</title><link>https://germantechjobs.de/jobs/{n}?utm_source=x</link><guid>https://germantechjobs.de/jobs/{n}?u</guid>"
+    f"<pubDate>Sun, 27 Dec 2026 14:44:28 GMT</pubDate><description>Salary: € per year. {text}</description></item>"
+    for n, title, text in [(1, "Cloud Security Architect @ Acme Digits [85.500 - 114.000 €]", "München"), (2, "Security @ Other", "Berlin")])
+
+
+def test_the_federal_employment_agency(serve):
+    rows = serve({"/v6/jobs?was=C%2B%2B%20Entwickler&wo=Bad%20Homburg&umkreis=50": AGENCY,
+                  "/v4/jobdetails/MTAwMDEtMS1T": {"stellenangebotsBeschreibung": "**Wir** suchen\nEnglisch B2"}})
+    row = one(rows, "arbeitsagentur:C%2B%2B+Entwickler@Bad+Homburg~50")
+    assert (row["employer"], row["city"], row["country"], row["work_mode"]) == ("Acme GmbH", "Berlin", "DE", "hybrid")
+    assert (row["salary_min"], row["salary_max"], row["currency"], row["salary_period"]) == (72600, 83000, "EUR", "year")
+    assert row["apply_url"] == "https://www.arbeitsagentur.de/jobsuche/jobdetail/10001-1-S" and row["languages"] == "en:B2"
+    linked = {**AGENCY["ergebnisliste"][0], "externeURL": "https://acme.example/job/1"}
+    row = one(serve({"/v6/jobs": {**AGENCY, "ergebnisliste": [linked]}}), "arbeitsagentur:Entwickler")  # and without its details
+    assert row["apply_url"] == "https://acme.example/job/1" and not row["description"]
+
+
+def test_german_boards(serve):
+    now = {"data": [{"slug": s, "title": "Engineer", "company_name": "Acme", "location": where, "tags": ["Rust"], "job_types": [], "remote": False,
+                     "created_at": 1798452063, "url": f"https://www.arbeitnow.com/jobs/{s}", "description": body}
+                    for s, where, body in [("a", "Berlin", "&lt;p&gt;Hallo&lt;/p&gt;"), ("b", "Köln", "<p>x</p>")]], "links": {"next": None}}
+    startup = RSS.replace("Postdoc", "Tech Lead // GETAWAY")
+    rows = serve({"arbeitnow": now, "germantechjobs": TECH_JOBS, "job.rss?q=Informatik&place=Bonn": RSS, "berlinstartupjobs.com/engineering/": startup,
+                  "acme.career.softgarden.de": SOFTGARDEN})
+    row = one(rows, "arbeitnow:rust@berlin")
+    assert (row["id"], row["description"], row["published_on"]) == ("a", "Hallo", "2026-12-28")
+    row = one(rows, "germantechjobs:security@München")
+    assert (row["title"], row["employer"], row["salary_min"], row["country"]) == ("Cloud Security Architect", "Acme Digits", 85500, "DE")
+    assert row["apply_url"] == "https://germantechjobs.de/jobs/1"
+    assert one(rows, "bund:Informatik@Bonn")["employer"] is None  # and not the words of the search
+    assert one(rows, "berlinstartupjobs:engineering")["employer"] == "GETAWAY"
+    row = one(rows, "softgarden:acme")
+    assert (row["vacancy_id"], row["city"], row["employment_type"]) == ("softgarden:acme:63", "Köln", "FULL_TIME")
+
+
+def test_join_reads_the_list_and_each_posting(serve):
+    def listed(number):
+        return ('<script type="application/json">{"jobs":{"items":[{"idParam":"%d-engineer"}],"pagination":{"pageCount":2}},"x":1}</script>' % number)
+
+    found, good = serve({"acme?page=1": listed(1), "acme?page=2": listed(2), "acme/1-engineer": PAGE, "acme/2-engineer": PAGE})("join:acme")
+    assert good and [r["vacancy_id"] for r in found] == ["join:acme:1", "join:acme:2"]
+    assert found[0]["apply_url"] == "https://join.com/companies/acme/1-engineer" and found[0]["title"] == "Fellow"
+
+
 @pytest.mark.parametrize(("said", "found"), [
     ("Visa sponsorship is available.", "offered"),
     ("We don’t sponsor visas", "refused"),  # curly, as most people type it
@@ -168,9 +224,10 @@ def test_two_letters_are_a_country_only_as_a_code(connector):
     assert connector["country"]("Toronto, Canada") == "CA"
 
 
-@pytest.mark.parametrize("name", ["greenhouse:../../etc", "unknown:x", "personio:evil.example", "page:http://plain.example", "hn:someone"])
+@pytest.mark.parametrize("name", ["greenhouse:../../etc", "unknown:x", "personio:evil.example", "page:http://plain.example", "hn:someone",
+                                  "arbeitsagentur:@Berlin", "arbeitsagentur:x@Berlin~far", "bund:", "arbeitnow:a?b", "softgarden:a/b"])
 def test_a_board_that_makes_no_sense_is_told_and_not_fetched(connector, name):
-    def get(address):
+    def get(address, **_):
         if not address.startswith("https://"):
             raise ValueError("only https addresses are read")
         raise AssertionError(address)
