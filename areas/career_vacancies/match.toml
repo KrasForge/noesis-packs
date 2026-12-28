@@ -1,0 +1,29 @@
+# The same position on several boards. Two boards of one employer have different ids and addresses. Same title, employer
+# and place but another text is 0.9, which is for a person to decide: it can be a second position.
+[[matchers]]
+id = "career_same_vacancy"
+asset = "job_vacancies"
+blocking = [["lower(employer)", "left(lower(title), 6)"], ["apply_url_sha256"]]
+auto_merge = 0.92
+review_band_min = 0.8
+
+[[matchers.compare]]
+column = "title"
+method = "jaro_winkler"
+weight = 4
+
+[[matchers.compare]]
+column = "employer"
+method = "token_set"
+weight = 2
+
+[[matchers.compare]]
+column = "locations"
+method = "token_set"
+weight = 3
+
+[[matchers.compare]]
+column = "description_sha256"
+method = "exact_non_null"
+weight = 1
+when_missing = "ignore"

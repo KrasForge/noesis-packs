@@ -1,0 +1,162 @@
+# Open positions, read from the public feeds of applicant tracking systems. CAREER_BOARDS says which; see connector.py.
+pack_api = "v1"
+area = "career_vacancies"
+title = "Career vacancies"
+decimal_id = "d840_career_vacancies"
+decimal_class = "800"
+decimal_division = "840"
+
+[[tables]]
+id = "job_vacancies"
+title = "Open positions of the followed employers"
+version = 1
+key = ["vacancy_id"]
+
+[tables.source]
+connector = "connector.py"
+env = ["CAREER_BOARDS"]
+format = "csv"
+timeout_s = 600
+
+[[tables.columns]]
+name = "vacancy_id"
+type = "text"
+required = true
+may_contain = ["random_text"]
+[[tables.columns]]
+name = "ats"
+type = "text"
+required = true
+pattern = "^(greenhouse|lever|ashby|workable|recruitee|smartrecruiters|personio|softgarden|join|arbeitsagentur|arbeitnow|germantechjobs|bund|berlinstartupjobs|hn|rss|page)$"
+[[tables.columns]]
+name = "board"
+type = "text"
+required = true
+may_contain = ["random_text"]
+[[tables.columns]]
+name = "employer"
+type = "text"
+[[tables.columns]]
+name = "title"
+type = "text"
+required = true
+[[tables.columns]]
+name = "department"
+type = "text"
+[[tables.columns]]
+name = "employment_type"
+type = "text"
+[[tables.columns]]
+name = "work_mode"
+type = "text"
+pattern = "^(remote|hybrid|onsite)$"
+[[tables.columns]]
+name = "city"
+type = "text"
+[[tables.columns]]
+name = "country"
+type = "text"
+pattern = "^[A-Z]{2}$"
+[[tables.columns]]
+name = "locations"
+type = "text"
+[[tables.columns]]
+name = "salary_min"
+type = "number"
+unit = "currency per salary_period"
+[[tables.columns]]
+name = "salary_max"
+type = "number"
+unit = "currency per salary_period"
+[[tables.columns]]
+name = "currency"
+type = "text"
+pattern = "^[A-Z]{3}$"
+[[tables.columns]]
+name = "salary_period"
+type = "text"
+pattern = "^(year|month|week|day|hour)$"
+[[tables.columns]]
+name = "sponsorship"
+type = "text"
+pattern = "^(offered|refused)$"
+[[tables.columns]]
+name = "languages"
+type = "text"
+[[tables.columns]]
+name = "published_on"
+type = "date"
+[[tables.columns]]
+name = "apply_url"
+type = "text"
+required = true
+pattern = "^https://.+$"
+may_contain = ["random_text", "secrets"]
+[[tables.columns]]
+name = "apply_url_sha256"
+type = "text"
+required = true
+[[tables.columns]]
+name = "description_sha256"
+type = "text"
+[[tables.columns]]
+name = "description"
+type = "text"
+may_contain = ["random_text"]
+
+[tables.checks]
+max_quarantine_ratio = 0.05   # a board that cannot be read is one row without a title
+min_rows = 1
+
+[tables.schedule]
+every_minutes = 720
+
+[tables.meta]
+publisher = "The employers, through Greenhouse, Lever, Ashby, Workable, Recruitee, SmartRecruiters, Personio, softgarden and JOIN, and German job boards"
+licence = "Public job postings of the employers; for the owner's own applications, not for publication"
+dataset = "https://developers.greenhouse.io/job-board.html"
+
+# Needs the table d000_identifiers, which is among Metron's own assets: METRON_ASSETS has to name them.
+[[tables]]
+id = "vacancy_employers"
+title = "Employers with open positions, and their identifiers where the name is unambiguous"
+version = 1
+key = ["employer"]
+
+[tables.inputs]
+vacancies = "job_vacancies"
+identifiers = "d000_identifiers"
+
+[[tables.columns]]
+name = "employer"
+type = "text"
+required = true
+[[tables.columns]]
+name = "name_key"
+type = "text"
+required = true
+[[tables.columns]]
+name = "d000_id"
+type = "text"
+[[tables.columns]]
+name = "lei"
+type = "text"
+checksum = "iso_17442_lei"
+may_contain = ["personal_data"]
+[[tables.columns]]
+name = "wikidata_qid"
+type = "text"
+[[tables.columns]]
+name = "ror_id"
+type = "text"
+[[tables.columns]]
+name = "open_positions"
+type = "integer"
+required = true
+
+[tables.checks]
+may_leave_out = "a posting that names no employer has nothing to resolve; the match step refuses it as unknown"
+
+[tables.meta]
+publisher = "Metron, from job_vacancies and d000_identifiers"
+licence = "derived"

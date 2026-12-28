@@ -1,0 +1,18 @@
+pack_api = "v1"
+area = "career_vacancies"
+title = "Career vacancies"
+tier = "B"
+status = "active"
+decimal_id = "d840_career_vacancies"
+decimal_class = "800"
+decimal_division = "840"
+
+[[datasets]]
+id = "job_vacancies"
+title = "Open positions of the followed employers"
+key = ["vacancy_id"]
+
+[[datasets]]
+id = "vacancy_employers"
+title = "Employers with open positions, and their identifiers where the name is unambiguous"
+key = ["employer"]

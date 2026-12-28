@@ -29,6 +29,10 @@ sha256 = "0ee888d764871beaa5ebc5c24168d6255aa3f3190ea589fa1199c43f3f7e0888"
 status = "active"
 sha256 = "1e5fd94f9fc40daaeb5296a0209f07cad88bf22fe9cde6c3819f5fc70004298a"
 
+[packs.career_vacancies]
+status = "active"
+sha256 = "efa30a8c81f6a380a05f77a6f3ec7e4554f121b16d4fb654903c19f7a558720f"
+
 [packs.clinical]
 status = "active"
 sha256 = "8bccbef2ff69c95dc721f4b994b39394a4ed6816a13ca4c6f718f4f6f7956293"
